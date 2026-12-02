@@ -20,6 +20,13 @@ export function cotIndexSeries(records, lookback=SIX_MONTH_LOOKBACK) {
   });
   return series;
 }
+function commercialColorClass(displayedIndex) {
+  const roundedIndex=Number.parseFloat(displayedIndex);
+  if(roundedIndex>=85)return 'commercial-high';
+  if(roundedIndex<=15)return 'commercial-low';
+  return '';
+}
+
 export function indexPercent(value, digits=1) { return Number.isFinite(value)?value.toFixed(digits)+'%':'—'; }
 export function spreadEndLabels(labels, minY, maxY, gap=18) {
   const placed=labels.map(label=>({...label})).sort((a,b)=>a.y-b.y);
@@ -113,9 +120,10 @@ if (typeof document !== 'undefined') {
       if(!m)return `<button type="button" class="ticker-button" disabled><strong>${marketInfo({code}).ticker}</strong><span>No report available</span></button>`;
       const info=marketInfo(m);
       const values=m.latestIndices?.[SIX_MONTH_LOOKBACK];
-      const commercial=GROUPS.find(g=>g.id==='commercial');
-      const description=`Commercials: ${indexPercent(values?.commercial,0)} · 6-month lookback (${SIX_MONTH_LOOKBACK} reports)`;
-      return `<button type="button" data-market="${m.code}" class="ticker-button${m.code===state.code?' selected':''}" aria-pressed="${m.code===state.code}" aria-label="${escape(info.label+', '+prettyDate(m.latestDate)+', '+description)}" title="${escape(m.name+' · '+prettyDate(m.latestDate)+' · 6-month lookback ('+SIX_MONTH_LOOKBACK+' reports)'+(values?.observations<SIX_MONTH_LOOKBACK?' · '+values.observations+' available reports':''))}"><strong>${info.ticker}</strong><span class="ticker-name">${info.name}</span><span class="ticker-indices"><span style="color:${commercial.color}" data-group="commercial">Commercials <b>${indexPercent(values?.commercial,0)}</b></span></span>${m.latestDate!==state.index.latestDate?`<small class="older-report">${prettyDate(m.latestDate)}</small>`:''}</button>`;
+      const commercial=indexPercent(values?.commercial,0);
+      const tickerClass=commercialColorClass(commercial);
+      const description=`Commercials: ${commercial} · 6-month lookback (${SIX_MONTH_LOOKBACK} reports)`;
+      return `<button type="button" data-market="${m.code}" class="ticker-button${m.code===state.code?' selected':''}" aria-pressed="${m.code===state.code}" aria-label="${escape(info.label+', '+prettyDate(m.latestDate)+', '+description)}" title="${escape(m.name+' · '+prettyDate(m.latestDate)+' · 6-month lookback ('+SIX_MONTH_LOOKBACK+' reports)'+(values?.observations<SIX_MONTH_LOOKBACK?' · '+values.observations+' available reports':''))}"><strong class="${tickerClass}">${info.ticker}</strong><span class="ticker-name">${info.name}</span><span class="ticker-indices"><span data-group="commercial">Commercials <b class="${tickerClass}">${commercial}</b></span></span>${m.latestDate!==state.index.latestDate?`<small class="older-report">${prettyDate(m.latestDate)}</small>`:''}</button>`;
     }).join('');
     $('quickMarkets').querySelectorAll('[data-market]').forEach(b=>b.onclick=()=>selectMarket(b.dataset.market));
   }
@@ -143,8 +151,7 @@ if (typeof document !== 'undefined') {
       const info=marketInfo(m),values=m.latestIndices?.[state.lookback];
       const title=values?`${values.observations} of ${state.lookback} requested reports`: 'Index unavailable';
       const commercial=indexPercent(values?.commercial,0),extreme=commercial==='0%'||commercial==='100%';
-      const roundedCommercial=Number.parseFloat(commercial);
-      const tickerClass=roundedCommercial>=85?'commercial-high':roundedCommercial<=15?'commercial-low':'';
+      const tickerClass=commercialColorClass(commercial);
       const ticker=escape(info.ticker||'CFTC '+m.code);
       return `<tr><td><button type="button" class="market-link" data-market="${m.code}"><span class="${tickerClass}">${extreme?`<strong class="index-extreme">${ticker}</strong>`:ticker}</span><small>${escape(info.name)}</small></button></td><td class="${m.latestDate!==state.index.latestDate?'older-report':''}"><time datetime="${m.latestDate}">${prettyDate(m.latestDate)}</time></td>${GROUPS.map(g=>`<td style="color:${g.color}" title="${title}">${g.id==='commercial'&&extreme?`<strong class="index-extreme">${commercial}</strong>`:indexPercent(values?.[g.id],0)}</td>`).join('')}</tr>`;
     }).join('');
