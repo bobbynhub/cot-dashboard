@@ -13,6 +13,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import zipfile
+from calendar import monthrange
 from datetime import date, datetime, timezone
 from pathlib import Path
 
@@ -21,7 +22,7 @@ API = 'https://publicreporting.cftc.gov/resource/6dca-aqww.json'
 SOURCE = 'https://publicreporting.cftc.gov/d/6dca-aqww'
 START = date(2023, 1, 1)
 GROUPS = {'large': 'noncomm', 'small': 'nonrept', 'commercial': 'comm'}
-INDEX_LOOKBACKS = (26, 52, 156)
+INDEX_LOOKBACKS = (6, 7, 12, 36)  # calendar months
 # A fixed contract bound, never a percentage that grows with market size.
 CONSOLIDATED_ROUNDING_TOLERANCE = 3
 
@@ -160,8 +161,12 @@ def dumps(value):
 def latest_indices(records):
     """Small current-report snapshot; the full history remains in market files."""
     indices = {}
+    end = date.fromisoformat(records[-1]['date'])
     for lookback in INDEX_LOOKBACKS:
-        window = records[-lookback:]
+        year, month = divmod(end.year * 12 + end.month - 1 - lookback, 12)
+        month += 1
+        start = date(year, month, min(end.day, monthrange(year, month)[1])).isoformat()
+        window = [r for r in records if r['date'] >= start]
         values = {'observations': len(window)}
         for group in GROUPS:
             positions = [r[group]['net'] for r in window]
@@ -183,7 +188,7 @@ def publish(markets, target, source):
             raise ValueError('Source history shrank or regressed; preserving previous data')
     payloads = {f'{code}.json': dumps(market) for code, market in markets.items()}
     checksum = hashlib.sha256(''.join(payloads[n] for n in sorted(payloads)).encode()).hexdigest()
-    index = {'schemaVersion': 2, 'reportType': 'Legacy Futures Only', 'sourceUrl': SOURCE, 'retrievalMethod': source,
+    index = {'schemaVersion': 3, 'reportType': 'Legacy Futures Only', 'sourceUrl': SOURCE, 'retrievalMethod': source,
              'startDate': START.isoformat(), 'latestDate': latest, 'recordCount': count, 'roundingRecordCount': rounding_count, 'checksum': checksum,
              'updatedAt': datetime.now(timezone.utc).isoformat(),
              'markets': [{'code': m['code'], 'name': m['name'], 'category': m['category'], 'firstDate': m['records'][0]['date'],

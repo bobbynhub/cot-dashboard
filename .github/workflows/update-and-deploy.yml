@@ -7,7 +7,7 @@ on:
   schedule:
     # Avoid the busiest top-of-hour scheduling times. Holiday releases are
     # picked up by the daily check. Native timezone support handles DST.
-    - cron: '47 15,17 * * 5'
+    - cron: '47 15,17 * * 3,5'
       timezone: America/New_York
     - cron: '17 20 * * *'
       timezone: America/New_York

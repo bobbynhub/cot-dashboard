@@ -17,14 +17,14 @@ test('favorite ticker order maps to distinct reports, including E-mini Dow and M
   assert.deepEqual(matchingMarkets(index,{query:'6M'}).map(m=>m.code),['095741']);
 });
 test('main futures rank by the selected Commercials index, with zero before unavailable values',()=>{
-  const market=(code,a,b)=>({code,name:FUTURES[code]?.[1]||'Unmapped',latestDate:'2026-10-06',latestIndices:{52:{commercial:a},26:{commercial:b}}});
+  const market=(code,a,b)=>({code,name:FUTURES[code]?.[1]||'Unmapped',latestDate:'2026-10-06',latestIndices:{12:{commercial:a},7:{commercial:b}}});
   const index={latestDate:'2026-10-06',markets:[
     market('088691',0,100),market('067651',100,0),market('209742',9,50),market('13874A',100,null),
     market('084691',null,20),market('075651',undefined,10),market('13874+',100,100)
   ]};
   const original=index.markets.map(m=>m.code);
   assert.deepEqual(overviewMarkets(index).map(m=>m.code),['088691','209742','084691','075651','067651','13874A']);
-  assert.deepEqual(overviewMarkets(index,{lookback:52}).map(m=>m.code),['067651','13874A','209742','088691','075651','084691']);
+  assert.deepEqual(overviewMarkets(index,{lookback:12}).map(m=>m.code),['067651','13874A','209742','088691','075651','084691']);
   assert.deepEqual(overviewMarkets(index,{query:'gc'}).map(m=>m.code),['088691']);
   assert.deepEqual(overviewMarkets(index,{mainOnly:false}).map(m=>m.code),matchingMarkets(index,{mainOnly:false,activeOnly:false}).map(m=>m.code));
   assert.deepEqual(index.markets.map(m=>m.code),original);
@@ -51,7 +51,7 @@ test('COT index places signed net positions at their historical low, high, and m
   assert.equal(series.get(rows[1].date).large,100);
   assert.equal(series.get(rows[2].date).large,50);
   assert.equal(series.get(rows[3].date).large,0);
-  assert.equal(series.get(rows[3].date).observations,3);
+  assert.equal(series.get(rows[3].date).observations,4);
 });
 test('each trader group uses its own range and no future report affects earlier indices',()=>{
   const rows=[record('2023-01-03',100,10),record('2023-01-10',100,20),record('2023-01-17',100,15)];
@@ -67,10 +67,10 @@ test('flat and one-report windows are unavailable; partial windows report their 
   assert.equal(series.get(rows[0].date).large,null);
   assert.deepEqual(series.get(rows[1].date),{observations:2,large:null,small:null,commercial:null});
   assert.equal(chartValue(rows[1],rows[0],'large','index',true,series),null);
-  for(const window of [1,0,-3,2.5])assert.throws(()=>cotIndexSeries(rows,window),RangeError);
+  for(const window of [0,-3,2.5])assert.throws(()=>cotIndexSeries(rows,window),RangeError);
 });
-test('weekly index changes use consecutive rolling indices, including when an old extreme rolls out',()=>{
-  const rows=[record('2023-01-03',100,0),record('2023-01-10',100,10),record('2023-01-17',100,5),record('2023-01-24',100,5)];
+test('Report-to-report index changes use consecutive rolling indices, including when an old extreme rolls out',()=>{
+  const rows=[record('2023-01-03',100,0),record('2023-01-10',100,10),record('2023-01-17',100,5),record('2023-04-04',100,5)];
   const series=cotIndexSeries(rows,3);
   assert.equal(chartValue(rows[2],rows[1],'large','index',false,series),50);
   assert.equal(chartValue(rows[2],rows[1],'large','index',true,series),-50);
@@ -183,4 +183,18 @@ test('crypto reports are available in favorites, selectors and the main overview
   assert.equal(matchingMarkets(inactive,{query:'XRP'}).length,0);
   assert.deepEqual(matchingMarkets(inactive,{query:'XRP',activeOnly:false}).map(m=>m.code),['176740']);
   assert.deepEqual(overviewMarkets(inactive,{query:'XRP'}).map(m=>m.code),['176740']);
+});
+
+test('default includes seven calendar months across the publication change',()=>{
+  const rows=['2026-05-15','2026-05-16','2026-12-08','2026-12-14','2026-12-16']
+    .map((d,i)=>record(d,100,[-50,0,10,20,15][i]));
+  const latest=cotIndexSeries(rows).get('2026-12-16');
+  assert.equal(latest.observations,4);
+  assert.equal(latest.large,75);
+  assert.equal(cotIndexSeries(rows,6).get('2026-12-16').large,50);
+});
+
+test('calendar subtraction clamps September 30 to leap day',()=>{
+  const rows=['2024-02-28','2024-02-29','2024-09-30'].map(d=>record(d,100,10));
+  assert.equal(cotIndexSeries(rows).get('2024-09-30').observations,2);
 });

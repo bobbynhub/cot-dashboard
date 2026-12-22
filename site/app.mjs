@@ -1,15 +1,25 @@
-import {marketInfo, matchingMarkets, overviewMarkets, QUICK_MARKETS, SIX_MONTH_LOOKBACK} from './markets.mjs';
+import {marketInfo, matchingMarkets, overviewMarkets, QUICK_MARKETS, DEFAULT_MONTHS} from './markets.mjs';
 export const GROUPS = [
   {id:'large', label:'Large speculators', official:'Non-commercial', color:'#7fa6d6'},
   {id:'small', label:'Small speculators', official:'Non-reportable', color:'#d1bd78'},
   {id:'commercial', label:'Commercials', official:'Commercial', color:'#cf8585'}
 ];
 export function netPercent(record, group) { return record.openInterest ? record[group].net / record.openInterest * 100 : null; }
-export function cotIndexSeries(records, lookback=SIX_MONTH_LOOKBACK) {
-  if (!Number.isInteger(lookback)||lookback<2)throw new RangeError('COT index lookback must be at least two reports');
+function lookbackStart(date, months) {
+  const end = new Date(date+'T00:00:00Z');
+  const last = new Date(Date.UTC(end.getUTCFullYear(), end.getUTCMonth()-months+1, 0));
+  last.setUTCDate(Math.min(end.getUTCDate(), last.getUTCDate()));
+  return last.toISOString().slice(0,10);
+}
+
+export function cotIndexSeries(records, lookback=DEFAULT_MONTHS) {
+  if (!Number.isInteger(lookback)||lookback<1)throw new RangeError('COT index lookback must be a positive number of months');
   const series=new Map();
+  let first=0;
   records.forEach((record,i)=>{
-    const window=records.slice(Math.max(0,i+1-lookback),i+1);
+    const start=lookbackStart(record.date,lookback);
+    while(records[first].date<start)first++;
+    const window=records.slice(first,i+1);
     const values={observations:window.length};
     for(const group of GROUPS) {
       const positions=window.map(r=>r[group.id].net);
@@ -79,7 +89,7 @@ export function csvForMarket(market) {
 
 if (typeof document !== 'undefined') {
   const $ = id => document.getElementById(id);
-  const state = {index:null, market:null, code:null, date:null, range:'3m', unit:'index', lookback:SIX_MONTH_LOOKBACK, indexValues:new Map(), visible:new Set(GROUPS.map(g=>g.id)), cache:new Map(), request:0};
+  const state = {index:null, market:null, code:null, date:null, range:'3m', unit:'index', lookback:DEFAULT_MONTHS, indexValues:new Map(), visible:new Set(GROUPS.map(g=>g.id)), cache:new Map(), request:0};
   const fmt = new Intl.NumberFormat('en-US');
   const signed = n => n == null ? '—' : (n>0?'+':n<0?'−':'')+fmt.format(Math.abs(n));
   const cls = n => n>0?'up':n<0?'down':'neutral';
@@ -114,16 +124,16 @@ if (typeof document !== 'undefined') {
     if(wanted.code!==state.code||!state.market||$('dashboard').hidden)loadMarket(wanted.code);
   }
   function renderQuickMarkets() {
-    $('quickMarketDate').textContent=`Latest Commercials COT index · 6-month lookback (${SIX_MONTH_LOOKBACK} reports) · Latest dataset: ${prettyDate(state.index.latestDate)}`;
+    $('quickMarketDate').textContent=`Latest Commercials COT index · ${DEFAULT_MONTHS}-month lookback · Latest dataset: ${prettyDate(state.index.latestDate)}`;
     $('quickMarkets').innerHTML=QUICK_MARKETS.map(code=>{
       const m=state.index.markets.find(m=>m.code===code);
       if(!m)return `<button type="button" class="ticker-button" disabled><strong>${marketInfo({code}).ticker}</strong><span>No report available</span></button>`;
       const info=marketInfo(m);
-      const values=m.latestIndices?.[SIX_MONTH_LOOKBACK];
+      const values=m.latestIndices?.[DEFAULT_MONTHS];
       const commercial=indexPercent(values?.commercial,0);
       const tickerClass=commercialColorClass(commercial);
-      const description=`Commercials: ${commercial} · 6-month lookback (${SIX_MONTH_LOOKBACK} reports)`;
-      return `<button type="button" data-market="${m.code}" class="ticker-button${m.code===state.code?' selected':''}" aria-pressed="${m.code===state.code}" aria-label="${escape(info.label+', '+prettyDate(m.latestDate)+', '+description)}" title="${escape(m.name+' · '+prettyDate(m.latestDate)+' · 6-month lookback ('+SIX_MONTH_LOOKBACK+' reports)'+(values?.observations<SIX_MONTH_LOOKBACK?' · '+values.observations+' available reports':''))}"><strong class="${tickerClass}">${info.ticker}</strong><span class="ticker-name">${info.name}</span><span class="ticker-indices"><span data-group="commercial">Commercials <b class="${tickerClass}">${commercial}</b></span></span>${m.latestDate!==state.index.latestDate?`<small class="older-report">${prettyDate(m.latestDate)}</small>`:''}</button>`;
+      const description=`Commercials: ${commercial} · ${DEFAULT_MONTHS}-month lookback`;
+      return `<button type="button" data-market="${m.code}" class="ticker-button${m.code===state.code?' selected':''}" aria-pressed="${m.code===state.code}" aria-label="${escape(info.label+', '+prettyDate(m.latestDate)+', '+description)}" title="${escape(m.name+' · '+prettyDate(m.latestDate)+' · 6-month lookback ('+DEFAULT_MONTHS+' reports)'+(values?.observations<DEFAULT_MONTHS?' · '+values.observations+' available reports':''))}"><strong class="${tickerClass}">${info.ticker}</strong><span class="ticker-name">${info.name}</span><span class="ticker-indices"><span data-group="commercial">Commercials <b class="${tickerClass}">${commercial}</b></span></span>${m.latestDate!==state.index.latestDate?`<small class="older-report">${prettyDate(m.latestDate)}</small>`:''}</button>`;
     }).join('');
     $('quickMarkets').querySelectorAll('[data-market]').forEach(b=>b.onclick=()=>selectMarket(b.dataset.market));
   }
@@ -145,11 +155,11 @@ if (typeof document !== 'undefined') {
     $('overviewTitle').textContent=`Latest COT indices · ${mainOnly?'Main futures':'All markets'}`;
     $('overviewCommercialsHeading').textContent=mainOnly?'Commercials ↓':'Commercials';
     $('overviewCommercialsHeading').setAttribute('aria-sort',mainOnly?'descending':'none');
-    $('overviewDescription').textContent=`Latest available report for each market · ${state.lookback}-report COT index · Always current, including when the chart shows history. — means no varying positioning in the available lookback.`;
+    $('overviewDescription').textContent=`Latest available report for each market · ${state.lookback}-month COT index · Always current, including when the chart shows history. — means no varying positioning in the available lookback.`;
     $('overviewCount').textContent=`${markets.length} markets${mainOnly?' · Commercials index: highest to lowest; unavailable values last':''} · Older dates are highlighted. Index hover hints show the number of available reports.`;
     $('marketOverviewRows').innerHTML=markets.map(m=>{
       const info=marketInfo(m),values=m.latestIndices?.[state.lookback];
-      const title=values?`${values.observations} of ${state.lookback} requested reports`: 'Index unavailable';
+      const title=values?`${values.observations} reports over ${state.lookback} months`: 'Index unavailable';
       const commercial=indexPercent(values?.commercial,0),extreme=commercial==='0%'||commercial==='100%';
       const tickerClass=commercialColorClass(commercial);
       const ticker=escape(info.ticker||'CFTC '+m.code);
@@ -173,7 +183,7 @@ if (typeof document !== 'undefined') {
       const info=marketInfo(market);
       $('marketName').textContent=info.label;
       $('marketSector').textContent=info.category+(info.exchange?' · '+info.exchange:'')+' · FUTURES ONLY';
-      $('marketMeta').textContent=`Weekly COT positioning · History from ${prettyDate(market.records[0].date)}`;
+      $('marketMeta').textContent=`COT positioning · History from ${prettyDate(market.records[0].date)}`;
       $('officialMarket').textContent=`${market.name} · CFTC ${code}`;
       renderQuickMarkets();
       $('loading').hidden=true; $('dashboard').hidden=false; render();
@@ -183,7 +193,7 @@ if (typeof document !== 'undefined') {
     if(!state.market)return;
     const records=state.market.records, idx=records.findIndex(r=>r.date===state.date), r=records[idx], previous=records[idx-1];
     $('reportDate').value=r.date;
-    $('comparison').textContent=previous?`Compared with ${prettyDate(previous.date)}${r.gapDays!==7?' · '+r.gapDays+'-day gap':''}`:'First available observation · No previous-report comparison';
+    $('comparison').textContent=previous?`Compared with ${prettyDate(previous.date)}${r.gapDays>7?' · '+r.gapDays+'-day gap':''}`:'First available observation · No previous-report comparison';
     const old=state.market.records.at(-1).date!==state.index.latestDate;
     const history=r.date!==state.market.records.at(-1).date;
     $('latestReport').hidden=!history;
@@ -193,7 +203,7 @@ if (typeof document !== 'undefined') {
     if(r.roundingDifferences)notices.push(roundingNotice(r));
     if(state.unit==='index') {
       const values=state.indexValues.get(r.date);
-      if(values.observations<state.lookback)notices.push(`COT index uses ${values.observations} of the requested ${state.lookback} reports available in this market’s history since 2023.`);
+      if(state.market.records[0].date>lookbackStart(r.date,state.lookback))notices.push(`Less than ${state.lookback} months of history available. COT index uses ${values.observations} reports.`);
       if(GROUPS.some(g=>values[g.id]===null))notices.push('A group’s COT index is unavailable when its net positions do not vary within the lookback window.');
     }
     $('notice').hidden=!notices.length;
@@ -202,7 +212,7 @@ if (typeof document !== 'undefined') {
     $('oiChange').textContent=previous?signed(r.openInterest-previous.openInterest)+' vs previous report':'No prior observation';
     $('positionRows').innerHTML=GROUPS.map(g=>`<tr><td><span class="table-dot" style="--group:${g.color}"></span>${g.label}<small>${g.official}</small></td><td>${fmt.format(r[g.id].long)}</td><td class="${cls(r[g.id].change?.long)}">${signed(r[g.id].change?.long)}</td><td>${fmt.format(r[g.id].short)}</td><td class="${cls(r[g.id].change?.short)}">${signed(r[g.id].change?.short)}</td><td>${signed(r[g.id].net)}</td><td class="${cls(r[g.id].change?.net)}">${signed(r[g.id].change?.net)}</td></tr>`).join('');
     $('spreading').textContent=`Non-commercial spreading: ${fmt.format(r.spreading)} contracts. Spreading is balanced exposure excluded from directional net positions and included on each side when reconciling open interest. Green/red changes mean an increase/decrease, not a buy/sell recommendation.`;
-    $('positionUnit').textContent=state.unit==='index'?`COT index · 0% = lowest net position; 100% = highest in the last ${state.lookback} reports`:state.unit==='percent'?'Net positions as % of open interest · Above zero: net long; below zero: net short':'Net contracts · Above zero: net long; below zero: net short';
+    $('positionUnit').textContent=state.unit==='index'?`COT index · 0% = lowest net position; 100% = highest in the last ${state.lookback} months`:state.unit==='percent'?'Net positions as % of open interest · Above zero: net long; below zero: net short':'Net contracts · Above zero: net long; below zero: net short';
     $('changeUnit').textContent=state.unit==='index'?'Change in COT index from the previous report · index points':state.unit==='percent'?'Change in net share of open interest · percentage points':'Net contracts added or reduced';
     $('indexWindowField').hidden=state.unit!=='index';
     $('legend').innerHTML=GROUPS.map(g=>`<button data-group="${g.id}" class="${state.visible.has(g.id)?'':'off'}" aria-pressed="${state.visible.has(g.id)}"><span class="swatch" style="--group:${g.color}"></span>${g.label}</button>`).join('');
@@ -264,7 +274,7 @@ if (typeof document !== 'undefined') {
     overlay.onpointermove=event=>{
       const r=nearest(event);const tooltip=$('tooltip');
       const number=v=>v===null?'—':state.unit==='index'?(changes?(v>0?'+':v<0?'−':'')+Math.abs(v).toFixed(2)+' pts':v.toFixed(2)+'%'):state.unit==='percent'?(v>0?'+':v<0?'−':'')+Math.abs(v).toFixed(2)+(changes?' pp':'%'):signed(v);
-      tooltip.innerHTML=`<strong>${prettyDate(r.date)}</strong><small>${changes?'Change versus '+(r.previousDate?prettyDate(r.previousDate):'no prior report'):state.unit==='index'?`COT index · ${state.indexValues.get(r.date).observations}-report window`:'Net positioning'}${changes&&r.gapDays!==7&&r.gapDays?' · '+r.gapDays+'-day gap':''}</small>`+series.map(g=>`<div class="tip-row"><span style="color:${g.color}">${g.label}</span><b>${number(value(r,g))}</b></div>`).join('');
+      tooltip.innerHTML=`<strong>${prettyDate(r.date)}</strong><small>${changes?'Change versus '+(r.previousDate?prettyDate(r.previousDate):'no prior report'):state.unit==='index'?`COT index · ${state.indexValues.get(r.date).observations}-report window`:'Net positioning'}${changes&&r.gapDays>7&&r.gapDays?' · '+r.gapDays+'-day gap':''}</small>`+series.map(g=>`<div class="tip-row"><span style="color:${g.color}">${g.label}</span><b>${number(value(r,g))}</b></div>`).join('');
       tooltip.hidden=false;
       tooltip.style.left=Math.max(8,Math.min(event.clientX+15,innerWidth-tooltip.offsetWidth-12))+'px';
       tooltip.style.top=Math.max(8,Math.min(event.clientY+15,innerHeight-tooltip.offsetHeight-12))+'px';

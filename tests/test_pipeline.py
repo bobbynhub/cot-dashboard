@@ -33,9 +33,10 @@ class PipelineTests(unittest.TestCase):
                 for i, net in enumerate(nets)]
         markets = pipeline.build(rows)
         snapshot = pipeline.latest_indices(markets['067651']['records'])
-        self.assertEqual(snapshot['26'], {'observations': 26, 'large': 0, 'small': None, 'commercial': 100})
-        self.assertEqual(snapshot['52'], {'observations': 52, 'large': 75, 'small': None, 'commercial': 25})
-        self.assertEqual(snapshot['156'], {'observations': 155, 'large': 37.5, 'small': None, 'commercial': 62.5})
+        self.assertEqual(snapshot['6'], {'observations': 27, 'large': 0, 'small': None, 'commercial': 100})
+        self.assertEqual(snapshot['7'], {'observations': 31, 'large': 75, 'small': None, 'commercial': 25})
+        self.assertEqual(snapshot['12'], {'observations': 53, 'large': 75, 'small': None, 'commercial': 25})
+        self.assertEqual(snapshot['36'], {'observations': 155, 'large': 37.5, 'small': None, 'commercial': 62.5})
         with tempfile.TemporaryDirectory() as directory:
             target = Path(directory) / 'data'
             pipeline.publish(markets, target, 'test')
@@ -60,9 +61,9 @@ class PipelineTests(unittest.TestCase):
             (target / 'index.json').write_text(pipeline.dumps(old))
             self.assertTrue(pipeline.publish(markets, target, 'test'))
             upgraded = json.loads((target / 'index.json').read_text())
-            self.assertEqual(upgraded['schemaVersion'], 2)
+            self.assertEqual(upgraded['schemaVersion'], 3)
             self.assertEqual(upgraded['checksum'], old['checksum'])
-            self.assertEqual(upgraded['markets'][0]['latestIndices']['52']['large'], 100)
+            self.assertEqual(upgraded['markets'][0]['latestIndices']['12']['large'], 100)
             self.assertEqual((target / '067651.json').read_bytes(), original_market)
             self.assertFalse(pipeline.publish(markets, target, 'test'))
     def test_net_and_weekly_change(self):
